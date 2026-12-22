@@ -1,0 +1,7 @@
+# Komiku Reader iOS companion
+
+Standalone SwiftUI iOS 16+ app, not an Android emulator or full Mihon port. Select local image files in Files to make one book per batch. Pages are copied into Application Support in natural filename order; swipe horizontally and the last page is saved locally. No APK extensions, online catalogue, sync or CBZ support.
+
+The iOS Reader workflow builds on pushes affecting iOS on `komiku-reader`. Manual dispatch requires this workflow on the repository's default branch. It verifies [Unity Ads iOS 4.22.0](https://github.com/Unity-Technologies/unity-ads-ios/releases/tag/4.22.0), generates a project using XcodeGen and uploads a **device, unsigned** IPA. This is not directly installable: use a valid Apple signing identity, provisioning and a registered bundle ID for distribution. For local development place the official framework in `Vendor/UnityAds.xcframework`, then run `xcodegen generate` and open the project in Xcode.
+
+CI uses test mode. The library has opt-in banner, interstitial and rewarded placements (iOS Game ID 6254027). Only a completed rewarded video grants 30 minutes ad-free; reading never requires ads. Before enabling `READER_LIVE_ADS=1` in a private Release build, configure required privacy/consent flows and disclosures, iOS attribution settings, app icon and store setup. Check all ad callbacks and local file importing on an actual device before release.

@@ -1,0 +1,49 @@
+name: iOS Reader (unsigned)
+on:
+  workflow_dispatch:
+  push:
+    branches: [komiku-reader]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-reader.yml'
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Unity Ads iOS SDK
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o UnityAds.zip https://github.com/Unity-Technologies/unity-ads-ios/releases/download/4.22.0/UnityAds.zip
+          echo '2fa07953b2a35a041b80b581174425f06fb3cd91af8d1f50117717bf652e40ad  UnityAds.zip' | shasum -a 256 -c -
+          ditto -x -k UnityAds.zip extracted
+          mkdir -p Vendor
+          framework="$(find extracted -name UnityAds.xcframework -type d -print -quit)"
+          test -n "$framework"
+          cp -R "$framework" Vendor/
+      - name: Generate Xcode project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned iPhone and iPad application
+        run: |
+          set -euo pipefail
+          xcodebuild -project KomikuReader.xcodeproj -scheme KomikuReader -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          ditto DerivedData/Build/Products/Release-iphoneos/KomikuReader.app Payload/KomikuReader.app
+          test -x Payload/KomikuReader.app/KomikuReader
+          ditto -c -k --keepParent Payload KomikuReader-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KomikuReader-ios-unsigned
+          path: ios/KomikuReader-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
