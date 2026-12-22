@@ -16,7 +16,7 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .github/.java-version
-      - run: bash gradlew :app:assembleDebug --max-workers=2 -Pdist=ci
+      - run: bash gradlew :app:assembleDebug --max-workers=2 -Pdist=local -Pinclude-telemetry=false -Penable-updater=false
       - uses: actions/upload-artifact@v4
         with:
           name: Reader-Android-test
