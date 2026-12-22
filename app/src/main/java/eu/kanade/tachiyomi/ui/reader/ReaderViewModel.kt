@@ -296,6 +296,10 @@ class ReaderViewModel(
             .map(::ReaderChapter)
     }
 
+    // Komiku Reader: respect source-specific incognito mode as well as global settings.
+    internal val allowChapterAds: Boolean
+        get() = !incognitoMode && !basePreferences.downloadedOnly.get() && !basePreferences.incognitoMode.get()
+
     private var incognitoMode: Boolean = false
     private val downloadAheadAmount = downloadPreferences.autoDownloadWhileReading.get()
 

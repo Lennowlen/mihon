@@ -668,11 +668,30 @@ class ReaderActivity : BaseActivity() {
      * should be automatically shown.
      */
     private fun loadNextChapter() {
-        lifecycleScope.launch {
-            viewModel.loadNextChapter()
-            moveToPageIndex(0)
+        // Komiku Reader: only explicit forward navigation, never automatic scrolling.
+        val chapters = viewModel.state.value.viewerChapters ?: return
+        val target = chapters.nextChapter ?: return
+        if (advancing) return
+        fun proceed() {
+            if (advancing || viewModel.state.value.viewerChapters?.nextChapter != target) return
+            advancing = true
+            lifecycleScope.launch {
+                try {
+                    viewModel.loadNextChapter()
+                    moveToPageIndex(0)
+                } finally {
+                    advancing = false
+                }
+            }
+        }
+        if (viewModel.allowChapterAds) {
+            eu.kanade.presentation.more.ReaderAds.next(this, ::proceed)
+        } else {
+            proceed()
         }
     }
+
+    private var advancing = false
 
     /**
      * Tells the presenter to load the previous chapter and mark it as active. The progress dialog

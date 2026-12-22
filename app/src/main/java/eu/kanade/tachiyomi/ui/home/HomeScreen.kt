@@ -121,7 +121,17 @@ object HomeScreen : Screen() {
                         label = "tabContent",
                     ) {
                         tabNavigator.saveableState(key = "currentTab", it) {
-                            it.Content()
+                            // Komiku Reader: reserve a separate slot, never cover reader controls.
+                            val tab = it
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { tab.Content() }
+                                if (tab == BrowseTab || tab == UpdatesTab) {
+                                    val privacy = dev.zacsweers.metrox.viewmodel.metroViewModel<eu.kanade.tachiyomi.ui.more.MoreViewModel>()
+                                    if (!privacy.incognitoMode && !privacy.downloadedOnly) {
+                                        eu.kanade.presentation.more.ReaderBanner()
+                                    }
+                                }
+                            }
                         }
                     }
                 }

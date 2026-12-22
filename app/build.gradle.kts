@@ -37,9 +37,11 @@ android {
     defaultConfig {
         // Modified for the Komiku Reader fork. Never default to another app's Unity IDs.
         applicationId = "com.komikureader.reader"
-        val game = providers.gradleProperty("komikuUnityGameId").orNull.orEmpty().trim()
-        val banner = providers.gradleProperty("komikuUnityBannerId").orNull.orEmpty().trim()
+        val game = "6254026"
+        val banner = "Banner_Android"
         val live = providers.gradleProperty("komikuUnityLive").orNull == "true"
+        buildConfigField("String", "READER_REWARD", "\"Rewarded_Android\"")
+        buildConfigField("String", "READER_INTERSTITIAL", "\"Interstitial_Android\"")
         require(game.isEmpty() || game.matches(Regex("[0-9]+")) && game != "6251887")
         require(banner.matches(Regex("[A-Za-z0-9_.-]*")))
         require(!live || (game.isNotEmpty() && banner.isNotEmpty()))
