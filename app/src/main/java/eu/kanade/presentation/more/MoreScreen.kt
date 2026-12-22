@@ -45,6 +45,10 @@ fun MoreScreen(
 
     Scaffold { contentPadding ->
         ScrollbarLazyColumn(contentPadding = contentPadding) {
+            // Komiku Reader fork: keep ads out of offline and incognito sessions.
+            if (!incognitoMode && !downloadedOnly) {
+                item(key = "reader-banner") { ReaderBanner() }
+            }
             item {
                 LogoHeader(
                     iconPadding = PaddingValues(vertical = 32.dp),

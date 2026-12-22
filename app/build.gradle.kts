@@ -35,7 +35,17 @@ android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
-        applicationId = "app.mihon"
+        // Modified for the Komiku Reader fork. Never default to another app's Unity IDs.
+        applicationId = "com.komikureader.reader"
+        val game = providers.gradleProperty("komikuUnityGameId").orNull.orEmpty().trim()
+        val banner = providers.gradleProperty("komikuUnityBannerId").orNull.orEmpty().trim()
+        val live = providers.gradleProperty("komikuUnityLive").orNull == "true"
+        require(game.isEmpty() || game.matches(Regex("[0-9]+")) && game != "6251887")
+        require(banner.matches(Regex("[A-Za-z0-9_.-]*")))
+        require(!live || (game.isNotEmpty() && banner.isNotEmpty()))
+        buildConfigField("String", "READER_GAME", "\"$game\"")
+        buildConfigField("String", "READER_BANNER", "\"$banner\"")
+        buildConfigField("boolean", "READER_LIVE", live.toString())
 
         versionCode = 39
         versionName = "0.21.3"
@@ -202,6 +212,7 @@ baselineProfile {
 }
 
 dependencies {
+    implementation("com.unity3d.ads:unity-ads:4.22.0")
     baselineProfile(projects.baselineProfile)
 
     implementation(projects.i18n)
