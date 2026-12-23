@@ -50,6 +50,7 @@ internal object ReaderAds {
     private var starting = false
     private var showing = false
     private var lastBreak: Long? = null
+    private var lastOffer: Long? = null
     private var prompt = java.lang.ref.WeakReference<android.app.AlertDialog>(null)
     var initialized by mutableStateOf(false)
         private set
@@ -112,28 +113,50 @@ internal object ReaderAds {
         })
     }
 
+    fun stripOffer(activity: Activity, stillEligible: () -> Boolean) {
+        if (!stillEligible() || showing || prompt.get()?.isShowing == true) return
+        start(activity)
+        val now = System.currentTimeMillis()
+        val reward = BuildConfig.READER_REWARD
+        if (reward !in loaded || !ChapterBreak.offerAllowed(now, lastOffer, until)) return
+        lastOffer = now
+        val button = android.widget.Button(activity).apply {
+            text = "Tonton video · 1 menit bebas iklan"
+            isAllCaps = false
+        }
+        val popup = android.widget.PopupWindow(button, -2, -2, false)
+        button.setOnClickListener {
+            popup.dismiss()
+            if (stillEligible() && !showing && until <= System.currentTimeMillis()) {
+                show(activity, reward) {}
+            }
+        }
+        popup.showAtLocation(activity.window.decorView, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL, 0,
+            (activity.resources.displayMetrics.density * 76).toInt())
+        main.postDelayed({ if (popup.isShowing) popup.dismiss() }, 4_000L)
+    }
+
     fun next(activity: Activity, proceed: () -> Unit) {
         start(activity)
         if (showing || prompt.get()?.isShowing == true || activity.isFinishing || activity.isDestroyed) return
         val storage = prefs(activity)
         val wallNow = System.currentTimeMillis()
         val blockedUntil = maxOf(until, storage.getLong("nextBreak", 0L).coerceAtMost(wallNow + ChapterBreak.INTERVAL_MS))
-        if (!ChapterBreak.eligible(wallNow, lastBreak, blockedUntil, loaded.isNotEmpty())) {
+        val reward = BuildConfig.READER_REWARD
+        val regular = BuildConfig.READER_INTERSTITIAL
+        val normal = ChapterBreak.eligible(wallNow, lastBreak, blockedUntil, regular in loaded)
+        if (!ChapterBreak.offerAllowed(wallNow, lastOffer, until) || (!normal && reward !in loaded)) {
             proceed()
             return
         }
-        lastBreak = wallNow
-        storage.edit().putLong("nextBreak", wallNow + ChapterBreak.INTERVAL_MS).apply()
-        val reward = BuildConfig.READER_REWARD
-        val regular = BuildConfig.READER_INTERSTITIAL
+        lastOffer = wallNow
         if (reward !in loaded) {
             show(activity, regular, proceed)
             return
         }
-        val normal = regular in loaded
         val dialog = android.app.AlertDialog.Builder(activity)
             .setTitle("Buka bab ini?")
-            .setMessage("Tonton video sampai selesai untuk 30 menit tanpa iklan. Tidak perlu mengeklik iklan.")
+            .setMessage("Tonton video sampai selesai untuk 1 menit tanpa iklan. Tidak perlu mengeklik iklan.")
             .setPositiveButton("Tonton video") { _, _ -> show(activity, reward, proceed) }
             .setNegativeButton(if (normal) "Lanjut dengan iklan biasa" else "Lanjut") { _, _ ->
                 if (normal) show(activity, regular, proceed) else proceed()
@@ -157,11 +180,12 @@ internal object ReaderAds {
                 report(id, if (completed) "Selesai" else "Dilewati atau gagal")
                 val finished = System.currentTimeMillis()
                 lastBreak = finished
+                lastOffer = finished
                 prefs(app).edit().putLong("nextBreak", finished + ChapterBreak.INTERVAL_MS).apply()
                 if (completed && id == BuildConfig.READER_REWARD) {
-                    until = System.currentTimeMillis() + 1_800_000L
+                    until = finished + ChapterBreak.REWARD_MS
                     prefs(app).edit().putLong("until", until).apply()
-                    Toast.makeText(app, "30 menit tanpa iklan aktif", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(app, "1 menit tanpa iklan aktif", Toast.LENGTH_SHORT).show()
                 }
                 if (!activity.isFinishing && !activity.isDestroyed) proceed()
             }

@@ -69,6 +69,24 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
      * Currently active item. It can be a chapter page or a chapter transition.
      */
     private var currentPage: Any? = null
+    private var settledChapter: Long? = null
+    private var userScrolled = false
+    private val settled = Runnable {
+        if (!recycler.isAttachedToWindow || recycler.scrollState != RecyclerView.SCROLL_STATE_IDLE) return@Runnable
+        val page = currentPage as? ReaderPage ?: return@Runnable
+        val id = page.chapter.chapter.id
+        val previous = settledChapter
+        settledChapter = id
+        val crossed = userScrolled && previous != null && previous != id
+        userScrolled = false
+        if (!crossed || !activity.viewModel.allowChapterAds) return@Runnable
+        eu.kanade.presentation.more.ReaderAds.stripOffer(activity) {
+            recycler.isAttachedToWindow && activity.hasWindowFocus() && !activity.isFinishing &&
+                !activity.isDestroyed && activity.viewModel.allowChapterAds &&
+                (currentPage as? ReaderPage)?.chapter?.chapter?.id == id &&
+                recycler.scrollState == RecyclerView.SCROLL_STATE_IDLE
+        }
+    }
 
     private val threshold: Int by lazy { readerPreferences.readerHideThreshold.get().threshold }
 
@@ -83,8 +101,18 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         recycler.adapter = adapter
         recycler.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    recyclerView.removeCallbacks(settled)
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) userScrolled = true
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) recyclerView.postDelayed(settled, 700L)
+                }
+
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     onScrolled()
+                    if (recyclerView.scrollState == RecyclerView.SCROLL_STATE_IDLE) {
+                        recyclerView.removeCallbacks(settled)
+                        recyclerView.postDelayed(settled, 700L)
+                    }
 
                     if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible) {
                         activity.hideMenu()
@@ -193,6 +221,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
      * Destroys this viewer. Called when leaving the reader or swapping viewers.
      */
     override fun destroy() {
+        recycler.removeCallbacks(settled)
         super.destroy()
         scope.cancel()
     }
@@ -204,6 +233,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
     private fun onPageSelected(page: ReaderPage, allowPreload: Boolean) {
         val pages = page.chapter.pages ?: return
         logcat { "onPageSelected: ${page.number}/${pages.size}" }
+        if (settledChapter == null) settledChapter = page.chapter.chapter.id
         activity.onPageSelected(page)
 
         // Preload next chapter once we're within the last 5 pages of the current chapter

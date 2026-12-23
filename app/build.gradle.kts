@@ -49,8 +49,8 @@ android {
         buildConfigField("String", "READER_BANNER", "\"$banner\"")
         buildConfigField("boolean", "READER_LIVE", live.toString())
 
-        versionCode = 42
-        versionName = "0.21.6"
+        versionCode = 43
+        versionName = "0.21.7"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
