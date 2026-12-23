@@ -667,17 +667,20 @@ class ReaderActivity : BaseActivity() {
      * Tells the presenter to load the next chapter and mark it as active. The progress dialog
      * should be automatically shown.
      */
-    private fun loadNextChapter() {
-        // Komiku Reader: only explicit forward navigation, never automatic scrolling.
+    private fun loadNextChapter() = navigateChapter(true)
+
+    private fun navigateChapter(forward: Boolean) {
+        // Only manual transitions, never page turns or continuous scrolling.
         val chapters = viewModel.state.value.viewerChapters ?: return
-        val target = chapters.nextChapter ?: return
+        val target = (if (forward) chapters.nextChapter else chapters.prevChapter) ?: return
         if (advancing) return
         fun proceed() {
-            if (advancing || viewModel.state.value.viewerChapters?.nextChapter != target) return
+            val current = viewModel.state.value.viewerChapters ?: return
+            if (advancing || (if (forward) current.nextChapter else current.prevChapter) != target) return
             advancing = true
             lifecycleScope.launch {
                 try {
-                    viewModel.loadNextChapter()
+                    if (forward) viewModel.loadNextChapter() else viewModel.loadPreviousChapter()
                     moveToPageIndex(0)
                 } finally {
                     advancing = false
@@ -697,12 +700,7 @@ class ReaderActivity : BaseActivity() {
      * Tells the presenter to load the previous chapter and mark it as active. The progress dialog
      * should be automatically shown.
      */
-    private fun loadPreviousChapter() {
-        lifecycleScope.launch {
-            viewModel.loadPreviousChapter()
-            moveToPageIndex(0)
-        }
-    }
+    private fun loadPreviousChapter() = navigateChapter(false)
 
     /**
      * Called from the viewer whenever a [page] is marked as active. It updates the values of the

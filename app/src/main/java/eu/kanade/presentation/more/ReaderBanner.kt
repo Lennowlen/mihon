@@ -49,8 +49,8 @@ internal object ReaderAds {
     }
     private var starting = false
     private var showing = false
-    private var lastBreak = SystemClock.elapsedRealtime()
-    private var advances = 0
+    private var lastBreak: Long? = null
+    private var prompt = java.lang.ref.WeakReference<android.app.AlertDialog>(null)
     var initialized by mutableStateOf(false)
         private set
     var until by mutableLongStateOf(0L)
@@ -114,15 +114,16 @@ internal object ReaderAds {
 
     fun next(activity: Activity, proceed: () -> Unit) {
         start(activity)
-        if (showing) return
-        if (until > System.currentTimeMillis() || ++advances < 3 ||
-            SystemClock.elapsedRealtime() - lastBreak < 180_000 || loaded.isEmpty()
-        ) {
+        if (showing || prompt.get()?.isShowing == true || activity.isFinishing || activity.isDestroyed) return
+        val storage = prefs(activity)
+        val wallNow = System.currentTimeMillis()
+        val blockedUntil = maxOf(until, storage.getLong("nextBreak", 0L).coerceAtMost(wallNow + ChapterBreak.INTERVAL_MS))
+        if (!ChapterBreak.eligible(wallNow, lastBreak, blockedUntil, loaded.isNotEmpty())) {
             proceed()
             return
         }
-        advances = 0
-        lastBreak = SystemClock.elapsedRealtime()
+        lastBreak = wallNow
+        storage.edit().putLong("nextBreak", wallNow + ChapterBreak.INTERVAL_MS).apply()
         val reward = BuildConfig.READER_REWARD
         val regular = BuildConfig.READER_INTERSTITIAL
         if (reward !in loaded) {
@@ -130,8 +131,8 @@ internal object ReaderAds {
             return
         }
         val normal = regular in loaded
-        android.app.AlertDialog.Builder(activity)
-            .setTitle("Lanjut ke bab berikutnya?")
+        val dialog = android.app.AlertDialog.Builder(activity)
+            .setTitle("Buka bab ini?")
             .setMessage("Tonton video sampai selesai untuk 30 menit tanpa iklan. Tidak perlu mengeklik iklan.")
             .setPositiveButton("Tonton video") { _, _ -> show(activity, reward, proceed) }
             .setNegativeButton(if (normal) "Lanjut dengan iklan biasa" else "Lanjut") { _, _ ->
@@ -139,6 +140,7 @@ internal object ReaderAds {
             }
             .setNeutralButton("Batal", null)
             .show()
+        prompt = java.lang.ref.WeakReference(dialog)
     }
 
     private fun show(activity: Activity, id: String, proceed: () -> Unit) {
@@ -153,7 +155,9 @@ internal object ReaderAds {
                 done = true
                 showing = false
                 report(id, if (completed) "Selesai" else "Dilewati atau gagal")
-                lastBreak = SystemClock.elapsedRealtime()
+                val finished = System.currentTimeMillis()
+                lastBreak = finished
+                prefs(app).edit().putLong("nextBreak", finished + ChapterBreak.INTERVAL_MS).apply()
                 if (completed && id == BuildConfig.READER_REWARD) {
                     until = System.currentTimeMillis() + 1_800_000L
                     prefs(app).edit().putLong("until", until).apply()

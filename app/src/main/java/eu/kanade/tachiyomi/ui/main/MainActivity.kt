@@ -155,6 +155,9 @@ class MainActivity : BaseActivity() {
 
     @Inject private lateinit var getIncognitoState: GetIncognitoState
 
+    internal suspend fun permitsReaderBreak(sourceId: Long): Boolean =
+        !preferences.downloadedOnly.get() && !getIncognitoState.await(sourceId)
+
     @Inject private lateinit var extensionManager: ExtensionManager
 
     // To be checked by splash screen. If true then splash screen will be removed.

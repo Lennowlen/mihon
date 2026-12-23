@@ -92,6 +92,28 @@ class MangaScreen(
 
         val successState = state as MangaViewModel.State.Success
         val isHttpSource = remember { successState.source is HttpSource }
+        val host = androidx.activity.compose.LocalActivity.current as? eu.kanade.tachiyomi.ui.main.MainActivity
+        var opening by remember { mutableStateOf(false) }
+        fun openFromList(chapter: Chapter?) {
+            if (chapter == null || opening) return
+            opening = true
+            scope.launch {
+                try {
+                    val adsAllowed = host != null && isHttpSource && host.permitsReaderBreak(successState.manga.source)
+                    if (host != null && !host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
+                    if (adsAllowed && host != null) {
+                        eu.kanade.presentation.more.ReaderAds.next(host) {
+                            scope.launch { openChapter(context, chapter) }
+                        }
+                    } else {
+                        openChapter(context, chapter)
+                    }
+                } finally {
+                    kotlinx.coroutines.delay(500)
+                    opening = false
+                }
+            }
+        }
 
         LaunchedEffect(successState.manga, viewModel.source) {
             if (isHttpSource) {
@@ -113,7 +135,7 @@ class MangaScreen(
             chapterSwipeStartAction = viewModel.chapterSwipeStartAction,
             chapterSwipeEndAction = viewModel.chapterSwipeEndAction,
             navigateUp = navigator::pop,
-            onChapterClicked = { openChapter(context, it) },
+            onChapterClicked = { openFromList(it) },
             onDownloadChapter = viewModel::runChapterDownloadActions.takeIf { !successState.source.isLocalOrStub() },
             downloadProgressProvider = viewModel::getDownloadProgress,
             onAddToLibraryClicked = {
@@ -148,7 +170,7 @@ class MangaScreen(
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
             onFilterButtonClicked = viewModel::showSettingsDialog,
             onRefresh = viewModel::fetchAllFromSource,
-            onContinueReading = { continueReading(context, viewModel.getNextUnreadChapter()) },
+            onContinueReading = { openFromList(viewModel.getNextUnreadChapter()) },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
             onCoverClicked = viewModel::showCoverDialog,
             onShareClicked = { shareManga(context, viewModel.manga, viewModel.source) }.takeIf { isHttpSource },
