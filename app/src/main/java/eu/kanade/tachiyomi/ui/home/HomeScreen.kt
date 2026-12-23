@@ -110,28 +110,23 @@ object HomeScreen : Screen() {
                         TABS.fastForEach { NavigationSuiteItem(it, navigationSuiteType) }
                     },
                 ) {
-                    AnimatedContent(
-                        targetState = tabNavigator.current,
-                        transitionSpec = {
-                            materialFadeThroughIn(
-                                initialScale = 1f,
-                                durationMillis = TabFadeDuration,
-                            ) togetherWith materialFadeThroughOut(durationMillis = TabFadeDuration)
-                        },
-                        label = "tabContent",
-                    ) {
-                        tabNavigator.saveableState(key = "currentTab", it) {
-                            // Komiku Reader: reserve a separate slot, never cover reader controls.
-                            val tab = it
-                            androidx.compose.foundation.layout.Column {
-                                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { tab.Content() }
-                                if (tab == BrowseTab || tab == UpdatesTab) {
-                                    val privacy = dev.zacsweers.metrox.viewmodel.metroViewModel<eu.kanade.tachiyomi.ui.more.MoreViewModel>()
-                                    if (!privacy.incognitoMode && !privacy.downloadedOnly) {
-                                        eu.kanade.presentation.more.ReaderBanner()
-                                    }
-                                }
-                            }
+                    // Keep one banner host outside both animated tab trees.
+                    val privacy = dev.zacsweers.metrox.viewmodel.metroViewModel<eu.kanade.tachiyomi.ui.more.MoreViewModel>()
+                    androidx.compose.foundation.layout.Column {
+                        AnimatedContent(
+                            modifier = Modifier.weight(1f),
+                            targetState = tabNavigator.current,
+                            transitionSpec = {
+                                materialFadeThroughIn(initialScale = 1f, durationMillis = TabFadeDuration) togetherWith
+                                    materialFadeThroughOut(durationMillis = TabFadeDuration)
+                            },
+                            label = "tabContent",
+                        ) {
+                            tabNavigator.saveableState(key = "currentTab", it) { it.Content() }
+                        }
+                        if (!privacy.incognitoMode && !privacy.downloadedOnly) {
+                            val tab = tabNavigator.current
+                            eu.kanade.presentation.more.ReaderBanner(tab == BrowseTab || tab == UpdatesTab || tab == MoreTab)
                         }
                     }
                 }

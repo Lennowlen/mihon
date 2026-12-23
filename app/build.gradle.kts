@@ -49,8 +49,8 @@ android {
         buildConfigField("String", "READER_BANNER", "\"$banner\"")
         buildConfigField("boolean", "READER_LIVE", live.toString())
 
-        versionCode = 39
-        versionName = "0.21.3"
+        versionCode = 41
+        versionName = "0.21.5"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -214,7 +214,7 @@ baselineProfile {
 }
 
 dependencies {
-    implementation("com.unity3d.ads:unity-ads:4.22.0")
+    implementation("com.unity3d.ads:unity-ads:4.13.1")
     baselineProfile(projects.baselineProfile)
 
     implementation(projects.i18n)

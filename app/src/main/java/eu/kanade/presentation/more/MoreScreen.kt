@@ -47,7 +47,7 @@ fun MoreScreen(
         ScrollbarLazyColumn(contentPadding = contentPadding) {
             // Komiku Reader fork: keep ads out of offline and incognito sessions.
             if (!incognitoMode && !downloadedOnly) {
-                item(key = "reader-banner") { ReaderBanner() }
+                item(key = "reader-diagnostics") { ReaderDiagnostics() }
             }
             item {
                 LogoHeader(

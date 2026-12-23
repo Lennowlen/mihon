@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.repeatOnLifecycle
 import com.unity3d.ads.IUnityAdsInitializationListener
 import com.unity3d.ads.IUnityAdsLoadListener
 import com.unity3d.ads.IUnityAdsShowListener
@@ -33,8 +34,19 @@ import kotlinx.coroutines.delay
 // Komiku Reader: one shared session, no automatic full-screen retries.
 internal object ReaderAds {
     private val main = Handler(Looper.getMainLooper())
-    private val loaded = mutableSetOf<String>()
+    private val loaded = mutableMapOf<String, String>()
     private val loading = mutableSetOf<String>()
+    val status = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    private val gates = mutableMapOf<String, AdBackoff>()
+    fun gate(id: String) = gates.getOrPut(id) { AdBackoff() }
+    fun report(id: String, result: String) {
+        status[id] = result
+        android.util.Log.i("ReaderAds", "$id: $result")
+    }
+    fun failure(id: String, reason: String) {
+        val seconds = gate(id).failed(SystemClock.elapsedRealtime()) / 1000
+        report(id, "$reason · jeda ${seconds}s")
+    }
     private var starting = false
     private var showing = false
     private var lastBreak = SystemClock.elapsedRealtime()
@@ -54,7 +66,9 @@ internal object ReaderAds {
             load(BuildConfig.READER_INTERSTITIAL)
             return
         }
+        if (gate("SDK").remaining(SystemClock.elapsedRealtime()) > 0) return
         starting = true
+        report("SDK", "Inisialisasi")
         UnityAds.initialize(
             context.applicationContext,
             BuildConfig.READER_GAME,
@@ -62,6 +76,8 @@ internal object ReaderAds {
             object : IUnityAdsInitializationListener {
                 override fun onInitializationComplete() {
                     main.post {
+                        gate("SDK").reset()
+                        report("SDK", "Siap · ${UnityAds.version}")
                         initialized = true
                         starting = false
                         load(BuildConfig.READER_REWARD)
@@ -69,20 +85,29 @@ internal object ReaderAds {
                     }
                 }
                 override fun onInitializationFailed(error: UnityAds.UnityAdsInitializationError?, message: String?) {
-                    main.post { starting = false }
+                    main.post { starting = false; failure("SDK", error.toString()) }
                 }
             },
         )
     }
 
     private fun load(id: String) {
-        if (id in loaded || !loading.add(id)) return
-        UnityAds.load(id, object : IUnityAdsLoadListener {
+        if (id in loaded || gate(id).remaining(SystemClock.elapsedRealtime()) > 0 || !loading.add(id)) return
+        report(id, "Memuat")
+        val instance = java.util.UUID.randomUUID().toString()
+        val options = com.unity3d.ads.UnityAdsLoadOptions().apply { setObjectId(instance) }
+        UnityAds.load(id, options, object : IUnityAdsLoadListener {
             override fun onUnityAdsAdLoaded(placementId: String) {
-                main.post { loading.remove(id); loaded.add(id) }
+                main.post { loading.remove(id); loaded[id] = instance; gate(id).reset(); report(id, "Siap") }
             }
             override fun onUnityAdsFailedToLoad(placementId: String, error: UnityAds.UnityAdsLoadError, message: String) {
-                main.post { loading.remove(id) }
+                val reason = when {
+                    message.contains("Object ID cannot be null", true) -> "Object ID kosong"
+                    message.contains("Object ID already used", true) -> "Object ID duplikat"
+                    message.contains("Placement ID cannot be null", true) -> "Placement ID kosong"
+                    else -> error.toString()
+                }
+                main.post { loading.remove(id); failure(id, reason) }
             }
         })
     }
@@ -118,7 +143,7 @@ internal object ReaderAds {
 
     private fun show(activity: Activity, id: String, proceed: () -> Unit) {
         if (activity.isFinishing || activity.isDestroyed || showing) return
-        if (!loaded.remove(id)) return proceed()
+        val instance = loaded.remove(id) ?: return proceed()
         showing = true
         var done = false
         val app = activity.applicationContext
@@ -127,6 +152,7 @@ internal object ReaderAds {
                 if (done) return@post
                 done = true
                 showing = false
+                report(id, if (completed) "Selesai" else "Dilewati atau gagal")
                 lastBreak = SystemClock.elapsedRealtime()
                 if (completed && id == BuildConfig.READER_REWARD) {
                     until = System.currentTimeMillis() + 1_800_000L
@@ -136,7 +162,8 @@ internal object ReaderAds {
                 if (!activity.isFinishing && !activity.isDestroyed) proceed()
             }
         }
-        UnityAds.show(activity, id, UnityAdsShowOptions(), object : IUnityAdsShowListener {
+        val options = UnityAdsShowOptions().apply { setObjectId(instance) }
+        UnityAds.show(activity, id, options, object : IUnityAdsShowListener {
             override fun onUnityAdsShowStart(placementId: String) = Unit
             override fun onUnityAdsShowClick(placementId: String) = Unit
             override fun onUnityAdsShowComplete(placementId: String, state: UnityAds.UnityAdsShowCompletionState) =
@@ -148,21 +175,74 @@ internal object ReaderAds {
 }
 
 @Composable
-internal fun ReaderBanner() {
+internal fun ReaderBanner(visible: Boolean) {
     val context = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val until = ReaderAds.until
-    LaunchedEffect(until) {
-        delay((until - System.currentTimeMillis()).coerceAtLeast(0L))
-        ReaderAds.start(context)
+    val id = BuildConfig.READER_BANNER
+    LaunchedEffect(owner, until) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            delay((until - System.currentTimeMillis()).coerceAtLeast(0L))
+            ReaderAds.start(context)
+        }
     }
-    if (!ReaderAds.initialized || until > System.currentTimeMillis()) return
+    if (!ReaderAds.initialized || until > System.currentTimeMillis() || !visible) return
+    val activity = androidx.activity.compose.LocalActivity.current ?: return
+    val banner = androidx.compose.runtime.remember(activity) { BannerView(activity, id, UnityBannerSize(320, 50)) }
+    var state by androidx.compose.runtime.remember(banner) { mutableStateOf("idle") }
+    androidx.compose.runtime.DisposableEffect(banner) {
+        var alive = true
+        banner.listener = object : BannerView.Listener() {
+            override fun onBannerLoaded(view: BannerView?) {
+                banner.post {
+                    if (alive) {
+                        ReaderAds.gate(id).reset()
+                        ReaderAds.report(id, "Siap")
+                        state = "loaded"
+                    }
+                }
+            }
+            override fun onBannerFailedToLoad(view: BannerView?, info: com.unity3d.services.banners.BannerErrorInfo?) {
+                banner.post {
+                    if (alive) {
+                        ReaderAds.failure(id, info?.errorCode?.toString() ?: "Gagal")
+                        state = "failed"
+                    }
+                }
+            }
+        }
+        onDispose {
+            alive = false
+            if (state == "loading") ReaderAds.failure(id, "Dibatalkan")
+            if (state == "loaded") ReaderAds.report(id, "Tidak tampil")
+            banner.destroy()
+        }
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        AndroidView(
-            modifier = Modifier.size(320.dp, 50.dp),
-            factory = { ctx -> BannerView(ctx, BuildConfig.READER_BANNER, UnityBannerSize(320, 50)).apply { load() } },
-            onReset = null,
-            onRelease = { it.destroy() },
-            update = {},
-        )
+        AndroidView(modifier = Modifier.size(320.dp, 50.dp), factory = { banner }, update = {})
+    }
+    LaunchedEffect(banner, owner, state) {
+        if (state != "idle" && state != "failed") return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            delay(ReaderAds.gate(id).remaining(SystemClock.elapsedRealtime()))
+            if (banner.isAttachedToWindow && banner.isShown && ReaderAds.until <= System.currentTimeMillis()) {
+                state = "loading"
+                ReaderAds.report(id, "Memuat")
+                banner.load()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReaderDiagnostics() {
+    var expanded by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val mode = if (BuildConfig.READER_LIVE && BuildConfig.BUILD_TYPE == "release" && !BuildConfig.DEBUG) "Produksi" else "Uji"
+    androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
+        androidx.compose.material3.Text("Diagnostik iklan · $mode")
+    }
+    if (expanded) {
+        val ids = listOf("SDK", BuildConfig.READER_BANNER, BuildConfig.READER_INTERSTITIAL, BuildConfig.READER_REWARD)
+        androidx.compose.material3.Text(ids.joinToString("\n") { "$it: ${ReaderAds.status[it] ?: "Menunggu"}" })
     }
 }
